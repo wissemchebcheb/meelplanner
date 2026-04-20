@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Meal Planner Pro</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#e60023">
+
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<style>
+:root{
+  --primary:#e60023;
+  --bg:#f5f5f5;
+  --card:#fff;
+  --text:#111;
+  --muted:#666;
+  --radius:18px;
+}
+
+body{
+  margin:0;
+  font-family:system-ui;
+  background:var(--bg);
+  color:var(--text);
+}
+
+.app{
+  max-width:480px;
+  margin:auto;
+  padding:16px;
+}
+
+h2{
+  text-align:center;
+  font-size:22px;
+  font-weight:800;
+}
+
+.topbar{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+
+.toggle{
+  border:none;
+  padding:10px 12px;
+  border-radius:12px;
+  background:#eee;
+  font-weight:700;
+}
+
+.tabs{
+  display:flex;
+  gap:10px;
+  margin:12px 0;
+}
+
+.tab{
+  flex:1;
+  padding:12px;
+  border-radius:999px;
+  border:none;
+  background:#eee;
+  font-weight:700;
+}
+
+.tab.active{
+  background:var(--primary);
+  color:#fff; 
+}
+
+.card{
+  background:var(--card);
+  border-radius:var(--radius);
+  padding:16px;
+  margin-bottom:14px;
+  box-shadow:0 10px 25px rgba(0,0,0,0.08);
+}
+
+.big{
+  font-size:18px;
+  font-weight:400;
+}
+
+.small{
+  color:var(--muted);
+  font-size:13px;
+}
+
+.calendar{
+  display:grid;
+  grid-template-columns:repeat(7,1fr);
+  gap:6px;
+}
+
+.day{
+  background:#f1f1f1;
+  border-radius:12px;
+  padding:8px;
+  font-size:10px;
+  min-height:60px;
+  text-align:center;
+  cursor:pointer;
+}
+
+button.main{
+  width:100%;
+  padding:14px;
+  border:none;
+  border-radius:14px;
+  background:var(--primary);
+  color:#fff;
+  font-weight:700;
+}
+
+input,select{
+  width:100%;
+  padding:12px;
+  margin:6px 0;
+  border-radius:12px;
+  border:1px solid #ddd;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+<div class="topbar">
+<h2>🍽️ Meal Planner</h2>
+<button class="toggle" onclick="toggleTheme()">🌗</button>
+</div>
+
+
+<button onclick="subscribeUser()">🔔</button>
+
+<script>
+async function subscribeUser() {
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return;
+
+  const registration = await navigator.serviceWorker.register("sw.js");
+
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: "TA_VAPID_PUBLIC_KEY"
+  });
+
+  await fetch("http://localhost:3000/subscribe", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(subscription)
+  });
+
+  alert("Notifications activées !");
+}
+</script>
+
+<!-- <div class="topbar">
+  <h2>🍽️ Meal Planner</h2>
+  <button onclick="enableNotifications()">🔔</button>
+</div> -->
+
+<!-- <script type="module">
+window.enableNotifications = async () => {
+  alert("test");
+};
+if (Notification.permission === "granted") {
+  document.querySelector("button").style.display = "none";
+}
+</script> -->
+
+<div class="tabs">
+<button class="tab active" id="t1" onclick="showToday()">Aujourd’hui</button>
+<button class="tab" id="t2" onclick="showMonth()">Mois</button>
+</div>
+
+
+<!-- TODAY -->
+<div id="todaySection" class="card"></div>
+
+<!-- TIP -->
+<div class="card">
+<div class="small">💡 Astuce</div>
+<div class="small">Boire de l’eau avant les repas améliore la digestion.</div>
+</div>
+
+<!-- MONTH -->
+<div id="monthSection" class="card" style="display:none">
+
+<div class="calendar" id="calendar"></div>
+
+<input id="dej" placeholder="Déjeuner">
+<select id="meat">
+<option value="true">Avec viande</option>
+<option value="false">Sans viande</option>
+</select>
+<input id="din" placeholder="Dîner">
+
+<button class="main" onclick="save()">💾 Sauvegarder</button>
+<!-- <div class="small">Code : 123wiss</div> -->
+
+</div>
+
+</div>
+
+<script>
+let state = JSON.parse(localStorage.getItem("meal") || "{}");
+if(!state.days) state.days={};
+
+const today = new Date();
+const todayKey = today.toDateString();
+let selected = todayKey;
+
+function getDay(k){
+  if(!state.days[k]) state.days[k]={dej:"",meat:true,din:""};
+  return state.days[k];
+}
+
+function renderToday(){
+  const d = getDay(todayKey);
+
+  document.getElementById("todaySection").innerHTML = `
+    <div class="small">Aujourd’hui</div>
+    <div class="big">🍽️ ${d.dej || "-"}</div>
+    <div class="big">🌙 ${d.din || "-"}</div>
+    <div class="small">${d.meat ? "🟢 Avec viande" : "🔴 Sans viande"}</div>
+  `;
+}
+
+function renderCalendar(){
+  const cal=document.getElementById("calendar");
+  cal.innerHTML="";
+
+  const last=new Date(today.getFullYear(),today.getMonth()+1,0).getDate();
+
+  for(let i=1;i<=last;i++){
+    const d=new Date(today.getFullYear(),today.getMonth(),i);
+    const key=d.toDateString();
+    const data=getDay(key);
+
+    const div=document.createElement("div");
+    div.className="day";
+    div.innerHTML=`<b>${i}</b><div>${data.dej||"-"}</div>`;
+
+    div.onclick=()=>{
+      selected=key;
+      dej.value=data.dej;
+      meat.value=data.meat;
+      din.value=data.din;
+    };
+
+    cal.appendChild(div);
+  }
+}
+
+function save(){
+  const code=prompt("Code ?");
+  if(code!=="123wiss") return alert("❌");
+
+  const d=getDay(selected);
+  d.dej=dej.value;
+  d.meat=meat.value==="true";
+  d.din=din.value;
+
+  localStorage.setItem("meal",JSON.stringify(state));
+  renderToday();
+  renderCalendar();
+}
+
+function showToday(){
+  t1.classList.add("active");
+  t2.classList.remove("active");
+  todaySection.style.display="block";
+  monthSection.style.display="none";
+  renderToday();
+}
+
+function showMonth(){
+  t2.classList.add("active");
+  t1.classList.remove("active");
+  todaySection.style.display="none";
+  monthSection.style.display="block";
+  renderCalendar();
+}
+
+function toggleTheme(){
+  document.body.classList.toggle("dark");
+}
+
+renderToday();
+
+
+
+</script>
+
+<script src="app.js"></script>
+
+<script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-analytics.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
+
+  // Your web app's Firebase configuration
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+  const firebaseConfig = {
+    apiKey: "AIzaSyD0ABk_dsolVMZPBnBVNSjr6IBbQNUmzrg",
+    authDomain: "meel-plan.firebaseapp.com",
+    projectId: "meel-plan",
+    storageBucket: "meel-plan.firebasestorage.app",
+    messagingSenderId: "546238965455",
+    appId: "1:546238965455:web:b5f2d51fa56beb949779ba",
+    measurementId: "G-NFGEKN4CK6"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+  const analytics = getAnalytics(app);
+  const messaging = getMessaging(app);
+
+// DEMANDE PERMISSION
+window.enableNotifications = async () => {
+  const permission = await Notification.requestPermission();
+
+  if (permission === "granted") {
+    const token = await getToken(messaging, {
+      vapidKey: "BM6V4jf0wcscicVC2s8N0htjNu7ggsDLgbHKa0VSB_dDznvKNMpHpDsBl-_9zuL4O-47oJDQ0EPZpyx6YSKqHoA"
+    });
+
+    console.log("TOKEN:", token);
+    alert("Notifications activées ✅");
+  } else {
+    alert("Permission refusée ❌");
+  }
+};
+
+// NOTIF QUAND APP OUVERTE
+onMessage(messaging, (payload) => {
+  console.log("Message reçu:", payload);
+
+  new Notification(payload.notification.title, {
+    body: payload.notification.body
+  });
+});
+</script>
+
+</body>
+</html>
